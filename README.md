@@ -55,37 +55,85 @@ cd crates/resume-desktop && cargo tauri dev     # desktop app
 
 ## Use it with an AI assistant (MCP)
 
-Resume Editor ships an MCP server, so Claude, Cursor or any MCP client can
-create, edit, preview and export your resumes by chatting. It works on the
-same local files as the app, and an open editor window picks up the changes
-immediately. Nothing leaves your computer except what you send to your AI
-assistant.
+Resume Editor ships an MCP server, so Claude, Codex, Gemini, Cursor, VS Code or
+any other MCP client can create, edit, preview and export your resumes by
+chatting. It works on the same local files as the app, and an open editor
+window picks up the changes immediately. Nothing leaves your computer except
+what you send to your AI assistant.
 
-In the app, click **Connect AI assistant** to get the exact command for your
-installation. It boils down to:
+In the app, click **Connect AI assistant** to get the exact command or
+config for your installation and client, ready to copy. The server is the app
+itself started with `mcp`:
+
+| Installed from            | Command                                                         |
+| ------------------------- | --------------------------------------------------------------- |
+| macOS `.dmg`              | `/Applications/Resume Editor.app/Contents/MacOS/resume-editor-app` |
+| Windows installer         | `%LOCALAPPDATA%\Resume Editor\resume-editor-app.exe`            |
+| Linux `.deb`              | `/usr/bin/resume-editor-app`                                    |
+| Source (`cargo install`)  | `resume-editor`                                                 |
+
+Below, `APP` stands for that command (quote it if it contains spaces).
+
+**Claude Code**
 
 ```sh
-# Claude Code (desktop app on macOS)
-claude mcp add resume-editor -- "/Applications/Resume Editor.app/Contents/MacOS/resume-editor-app" mcp
-
-# or with the command-line tool
-claude mcp add resume-editor -- resume-editor mcp
+claude mcp add --scope user resume-editor -- APP mcp
 ```
 
-For Claude Desktop and other clients, add this to their MCP configuration:
+**Codex** (CLI, IDE extension and app share the same config)
+
+```sh
+codex mcp add resume-editor -- APP mcp
+```
+
+or add to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.resume-editor]
+command = "APP"
+args = ["mcp"]
+```
+
+**Gemini CLI**
+
+```sh
+gemini mcp add --scope user resume-editor APP mcp
+```
+
+**Claude Desktop, Cursor, Windsurf and most other clients** use the same JSON
+format. Add it to the client's MCP config file:
+
+| Client         | Config file                                                       |
+| -------------- | ----------------------------------------------------------------- |
+| Claude Desktop | Settings → Developer → Edit Config (`claude_desktop_config.json`) |
+| Cursor         | `~/.cursor/mcp.json`                                              |
+| Windsurf       | `~/.codeium/windsurf/mcp_config.json`                             |
 
 ```json
 {
   "mcpServers": {
     "resume-editor": {
-      "command": "/Applications/Resume Editor.app/Contents/MacOS/resume-editor-app",
+      "command": "APP",
       "args": ["mcp"]
     }
   }
 }
 ```
 
-On Windows the command is the installed `resume-editor-app.exe`.
+**VS Code** (GitHub Copilot agent mode): run *MCP: Open User Configuration*
+from the command palette and add:
+
+```json
+{
+  "servers": {
+    "resume-editor": { "type": "stdio", "command": "APP", "args": ["mcp"] }
+  }
+}
+```
+
+Any other MCP client works too: it just needs to launch `APP mcp` over stdio.
+Add `--data-dir <path>` after `mcp` if you keep your resumes in a custom
+folder.
 
 | Tool | What it does |
 | --- | --- |

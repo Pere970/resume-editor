@@ -1080,11 +1080,7 @@ async function showMcpDialog() {
     return;
   }
   const launch = info.launch;
-  const quote = (s) => (/[\s"']/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
-  const claudeCode = launch ? `claude mcp add resume-editor -- ${[launch.command, ...launch.args].map(quote).join(' ')}` : '';
-  const json = launch
-    ? JSON.stringify({ mcpServers: { 'resume-editor': { command: launch.command, args: launch.args } } }, null, 2)
-    : '';
+  const clients = launch ? mcpClients(launch) : [];
   const overlay = document.createElement('div');
   overlay.className = 'modal-backdrop';
   overlay.innerHTML = `
@@ -1094,23 +1090,34 @@ async function showMcpDialog() {
         <button class="icon-btn" data-close title="Close">✕</button>
       </div>
       <p class="hint">Resume Editor includes an <a href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer">MCP</a> server.
-        Connect it to Claude, Cursor or any MCP client to create, edit, preview and export your resumes by chatting.
+        Connect it to Claude, Codex, Cursor or any MCP client to create, edit, preview and export your resumes by chatting.
         Everything stays on this computer, and changes show up here live.</p>
       ${
         launch
-          ? `
-        <h3>Claude Code</h3>
-        <div class="code"><pre>${esc(claudeCode)}</pre><button class="btn small" data-copy="${esc(claudeCode)}">Copy</button></div>
-        <h3>Claude Desktop, Cursor and other clients</h3>
-        <p class="hint">Add this to the client's MCP configuration (for Claude Desktop: Settings → Developer → Edit Config).</p>
-        <div class="code"><pre>${esc(json)}</pre><button class="btn small" data-copy="${esc(json)}">Copy</button></div>`
+          ? `<div class="tabs" role="tablist">${clients
+              .map((c, i) => `<button class="tab${i ? '' : ' active'}" role="tab" data-client="${i}">${esc(c.name)}</button>`)
+              .join('')}</div>
+             <div data-client-body></div>`
           : '<p class="hint">Could not determine the path of this program.</p>'
       }
       <p class="hint small">Try: “Tailor my resume for this job posting and export a PDF.”</p>
     </div>`;
+  const body = overlay.querySelector('[data-client-body]');
+  const showClient = (i) => {
+    overlay.querySelectorAll('[data-client]').forEach((t) => t.classList.toggle('active', +t.dataset.client === i));
+    body.innerHTML = clients[i].steps
+      .map(
+        (step) => `<p class="hint">${step.text}</p>
+          ${step.code ? `<div class="code"><pre>${esc(step.code)}</pre><button class="btn small" data-copy="${esc(step.code)}">Copy</button></div>` : ''}`
+      )
+      .join('');
+  };
+  if (launch) showClient(0);
   const close = () => overlay.remove();
   overlay.addEventListener('click', async (e) => {
     if (e.target === overlay || e.target.closest('[data-close]')) close();
+    const tab = e.target.closest('[data-client]');
+    if (tab) showClient(+tab.dataset.client);
     const copy = e.target.closest('[data-copy]');
     if (copy) {
       await navigator.clipboard.writeText(copy.dataset.copy);
@@ -1124,4 +1131,68 @@ async function showMcpDialog() {
     }
   });
   document.body.appendChild(overlay);
+}
+
+/// Setup instructions for popular MCP clients, given how to launch this program's MCP server.
+function mcpClients(launch) {
+  const argv = [launch.command, ...launch.args];
+  const quote = (s) => (/[\s"'()&]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
+  const shell = argv.map(quote).join(' ');
+  const server = { command: launch.command, args: launch.args };
+  const mcpServers = JSON.stringify({ mcpServers: { 'resume-editor': server } }, null, 2);
+  const toml = `[mcp_servers.resume-editor]\ncommand = ${JSON.stringify(launch.command)}\nargs = ${JSON.stringify(launch.args)}`;
+  const vscode = JSON.stringify({ servers: { 'resume-editor': { type: 'stdio', ...server } } }, null, 2);
+  return [
+    {
+      name: 'Claude Code',
+      steps: [{ text: 'Run this in a terminal:', code: `claude mcp add --scope user resume-editor -- ${shell}` }],
+    },
+    {
+      name: 'Codex',
+      steps: [
+        { text: 'Run this in a terminal (works for the Codex CLI, IDE extension and app):', code: `codex mcp add resume-editor -- ${shell}` },
+        { text: 'Or add this to <code>~/.codex/config.toml</code>:', code: toml },
+      ],
+    },
+    {
+      name: 'Claude Desktop',
+      steps: [
+        {
+          text: 'Open Settings → Developer → Edit Config, add this to <code>claude_desktop_config.json</code> and restart Claude:',
+          code: mcpServers,
+        },
+      ],
+    },
+    {
+      name: 'Cursor',
+      steps: [{ text: 'Add this to <code>~/.cursor/mcp.json</code> (or Settings → MCP → Add new MCP server):', code: mcpServers }],
+    },
+    {
+      name: 'VS Code',
+      steps: [
+        {
+          text: 'For GitHub Copilot agent mode: run <b>MCP: Open User Configuration</b> from the command palette and add:',
+          code: vscode,
+        },
+      ],
+    },
+    {
+      name: 'Gemini CLI',
+      steps: [{ text: 'Run this in a terminal:', code: `gemini mcp add --scope user resume-editor ${shell}` }],
+    },
+    {
+      name: 'Windsurf',
+      steps: [{ text: 'Add this to <code>~/.codeium/windsurf/mcp_config.json</code>:', code: mcpServers }],
+    },
+    {
+      name: 'Other',
+      steps: [
+        {
+          text: 'Any MCP client can run the server over stdio. Most accept this configuration format:',
+          code: mcpServers,
+        },
+        { text: 'Or point it at this command:', code: shell },
+      ],
+    },
+  ];
 }
