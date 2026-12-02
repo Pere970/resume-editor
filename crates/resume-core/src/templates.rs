@@ -30,6 +30,24 @@ pub const TEMPLATES: &[Template] = &[
         description: "Single column, left-aligned and ATS friendly, dates on the right.",
         source: include_str!("../templates/classic.typ"),
     },
+    Template {
+        id: "modern",
+        name: "Modern",
+        description: "Accent header band with photo, experience on the left, skills as chips on the right.",
+        source: include_str!("../templates/modern.typ"),
+    },
+    Template {
+        id: "compact",
+        name: "Compact",
+        description: "Dense single column with dates in a left gutter, built to fit a long career on one page.",
+        source: include_str!("../templates/compact.typ"),
+    },
+    Template {
+        id: "elegant",
+        name: "Elegant",
+        description: "Serif type, centered header and section titles between thin rules, for traditional roles.",
+        source: include_str!("../templates/elegant.typ"),
+    },
 ];
 
 /// Files every template can access, as (virtual path, contents).

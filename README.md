@@ -40,8 +40,12 @@ cd crates/resume-desktop && cargo tauri dev     # desktop app
 ## Features
 
 - Live preview while you type, with autosave
-- Templates: **Timeline** (two columns with a vertical timeline) and **Classic**
-  (single column, ATS friendly)
+- Five templates:
+  - **Timeline**: two columns with a vertical timeline
+  - **Classic**: single column, ATS friendly
+  - **Modern**: accent header band with photo, skills as chips
+  - **Compact**: dense single column that fits a long career on one page
+  - **Elegant**: serif type, centered header, for traditional roles
 - Accent color, font size, A4 / US Letter, English / Spanish / Catalan labels
 - Profile photo, links, skills (with optional levels), languages, courses
 - Unlimited custom sections (projects, volunteering, awards…)

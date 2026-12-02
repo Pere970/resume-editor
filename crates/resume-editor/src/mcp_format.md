@@ -5,7 +5,7 @@ Every field is optional; missing fields take defaults. Unknown fields are ignore
 ```json
 {
   "name": "Backend - Acme",            // document name in the resume list (not printed)
-  "template": "timeline",              // see list_templates: "timeline" | "classic"
+  "template": "timeline",              // see list_templates: "timeline" | "classic" | "modern" | "compact" | "elegant"
   "settings": {
     "accent_color": "#1e2532",         // hex color for headings, icons and rules
     "page_size": "a4",                 // "a4" | "us-letter"
