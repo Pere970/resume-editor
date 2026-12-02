@@ -6,6 +6,9 @@ const app = document.getElementById('app');
 // Editor state; `null` while the resume list is shown.
 let editor = null;
 let templates = null;
+// The drag in progress, if any (see `onDragStart`). Declared up here because
+// `renderForm` and `checkExternalChanges` read it and may run during startup.
+let activeDrag = null;
 
 // ── Utilities ───────────────────────────────────────────────────────────
 
@@ -92,6 +95,7 @@ function setPath(obj, path, value) {
 const I = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
@@ -293,13 +297,13 @@ function loadResume(resume) {
 /** Pick up edits made outside this window (MCP server, another tab, CLI). */
 async function checkExternalChanges() {
   const ed = editor;
-  if (!ed || ed.dirty || ed.saving || ed.checking || document.visibilityState !== 'visible') return;
+  if (!ed || ed.dirty || ed.saving || ed.checking || activeDrag || document.visibilityState !== 'visible') return;
   ed.checking = true;
   try {
     const { updated_at } = await api('GET', `/api/resumes/${ed.id}/version`);
     if (editor !== ed || ed.dirty || ed.saving || updated_at === ed.resume.updated_at) return;
     const latest = await api('GET', `/api/resumes/${ed.id}`);
-    if (editor !== ed || ed.dirty || ed.saving) return;
+    if (editor !== ed || ed.dirty || ed.saving || activeDrag) return;
     loadResume(latest);
     setSaveState('All changes saved');
     toast('Updated with changes made outside the editor');
@@ -419,6 +423,8 @@ function renderEditorShell() {
   pane.addEventListener('input', onInput);
   pane.addEventListener('change', onInput);
   pane.addEventListener('click', onClick);
+  pane.addEventListener('pointerdown', onDragStart);
+  pane.addEventListener('keydown', onHandleKey);
   const toolbar = app.querySelector('#toolbar');
   toolbar.addEventListener('input', onInput);
   toolbar.addEventListener('change', onInput);
@@ -457,6 +463,8 @@ function onInput(e) {
 }
 
 function onClick(e) {
+  // The grip sits inside the card header; pressing it must not open or close the card.
+  if (e.target.closest('[data-drag]')) return;
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const { action, path, kind } = btn.dataset;
@@ -484,14 +492,6 @@ function onClick(e) {
     case 'remove': {
       const { list, index } = splitPath(path);
       getPath(r, list).splice(index, 1);
-      renderForm();
-      changed();
-      return;
-    }
-    case 'up':
-    case 'down': {
-      const { list, index } = splitPath(path);
-      move(getPath(r, list), index, action === 'up' ? -1 : 1);
       renderForm();
       changed();
       return;
@@ -540,15 +540,132 @@ function splitPath(path) {
   return { list: path.slice(0, i), index: Number(path.slice(i + 1)) };
 }
 
-function move(list, index, delta) {
-  const to = index + delta;
-  if (to < 0 || to >= list.length) return;
-  [list[index], list[to]] = [list[to], list[index]];
+/// Moves `list[from]` to position `to`, shifting the items in between.
+function moveItem(list, from, to) {
+  if (to < 0 || to >= list.length || from === to) return false;
+  list.splice(to, 0, list.splice(from, 1)[0]);
+  return true;
+}
+
+// ── Drag to reorder ─────────────────────────────────────────────────────
+//
+// Pointer events rather than the HTML5 drag API: they behave the same in every
+// browser and in the desktop app's WebView, and work with touch. The dragged
+// row is moved in the DOM as the pointer passes its neighbours' midpoints; the
+// data is only reordered (and saved) once, on drop.
+
+const ROW = '.item, .row-item, .order-row';
+
+function onDragStart(e) {
+  const handle = e.target.closest('[data-drag]');
+  if (!handle || e.button !== 0 || !e.isPrimary || activeDrag) return;
+  e.preventDefault();
+  handle.focus({ preventScroll: true }); // keeps ↑/↓ working after a mouse press
+  const row = handle.closest(ROW);
+  const container = row.parentElement;
+  const pane = app.querySelector('.form-pane');
+  const { list, index } = splitPath(handle.dataset.drag);
+  const pointerId = e.pointerId;
+  let lastY = e.clientY;
+  let moved = false;
+  let frame = 0;
+  row.classList.add('dragging');
+  container.classList.add('sorting');
+
+  // Moves the row before the first neighbour whose midpoint is below the pointer.
+  const place = () => {
+    const after = [...container.children].find((el) => {
+      if (el === row || !el.matches(ROW)) return false;
+      const r = el.getBoundingClientRect();
+      return lastY < r.top + r.height / 2;
+    });
+    if (after !== row.nextElementSibling) {
+      container.insertBefore(row, after ?? null);
+      moved = true;
+    }
+  };
+  // Scrolls while the pointer rests near the pane's top or bottom edge.
+  const autoScroll = () => {
+    const box = pane.getBoundingClientRect();
+    const step = lastY < box.top + 48 ? -12 : lastY > box.bottom - 48 ? 12 : 0;
+    if (step) {
+      pane.scrollTop += step;
+      place();
+    }
+    frame = requestAnimationFrame(autoScroll);
+  };
+  const onMove = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    lastY = ev.clientY;
+    place();
+  };
+  const cleanup = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('keydown', onKey, true);
+    row.classList.remove('dragging');
+    container.classList.remove('sorting');
+    activeDrag = null;
+  };
+  // Ends without saving. `restore` re-renders to undo the moved row; renderForm
+  // passes false because it is about to rebuild the form anyway.
+  const abort = (restore = true) => {
+    cleanup();
+    if (restore && moved && row.isConnected) renderForm();
+  };
+  const onUp = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    cleanup();
+    // The click that follows a drag must not toggle the card under the pointer.
+    if (moved) {
+      const swallow = (c) => c.stopPropagation();
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+    }
+    if (!row.isConnected) return;
+    const to = [...container.children].filter((el) => el.matches(ROW)).indexOf(row);
+    if (moveItem(getPath(editor.resume, list), index, to)) {
+      renderForm();
+      changed();
+    }
+  };
+  const onCancel = (ev) => {
+    if (ev.pointerId === pointerId) abort();
+  };
+  const onKey = (ev) => {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    abort();
+  };
+  activeDrag = { abort };
+  frame = requestAnimationFrame(autoScroll);
+  // On the window, so the drag keeps tracking when the pointer leaves the handle.
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
+  window.addEventListener('keydown', onKey, true);
+}
+
+function onHandleKey(e) {
+  const handle = e.target.closest('[data-drag]');
+  if (!handle || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const { list, index } = splitPath(handle.dataset.drag);
+  const to = index + (e.key === 'ArrowUp' ? -1 : 1);
+  if (!moveItem(getPath(editor.resume, list), index, to)) return;
+  renderForm();
+  changed();
+  document.querySelector(`[data-drag="${list}.${to}"]`)?.focus();
 }
 
 // ── Form rendering ──────────────────────────────────────────────────────
 
 function renderForm() {
+  // A rebuilt form invalidates the dragged row and its index.
+  if (activeDrag) activeDrag.abort(false);
   const pane = app.querySelector('.form-pane');
   const scroll = pane.scrollTop;
   const r = editor.resume;
@@ -675,11 +792,13 @@ function itemSummary(kind, item) {
   return `<strong>${esc(title || '(Not specified)')}</strong><small>${esc(dates)}</small>`;
 }
 
-function itemControls(path, index, length) {
-  return `
-    <button class="icon-btn" data-action="up" data-path="${path}" title="Move up" ${index === 0 ? 'disabled' : ''}>${I.up}</button>
-    <button class="icon-btn" data-action="down" data-path="${path}" title="Move down" ${index === length - 1 ? 'disabled' : ''}>${I.down}</button>
-    <button class="icon-btn danger" data-action="remove" data-path="${path}" title="Delete">${I.trash}</button>`;
+function itemControls(path) {
+  return `<button class="icon-btn danger" data-action="remove" data-path="${path}" title="Delete">${I.trash}</button>`;
+}
+
+// Grip that reorders its row: drag it, or focus it and press ↑/↓ (see `onDragStart`).
+function dragHandle(path) {
+  return `<button type="button" class="icon-btn drag-handle" data-drag="${path}" title="Drag to reorder (or focus and press ↑/↓)" aria-label="Reorder">${I.grip}</button>`;
 }
 
 function dateFields(path, { allowCurrent = true, currentLabel = 'Currently here' } = {}) {
@@ -706,8 +825,9 @@ function entryItem(kind, listPath, index, list) {
   return `
     <div class="item ${editor.open.has(item) ? 'open' : ''}" data-kind="${kind}" data-path="${path}">
       <div class="item-head" data-action="toggle" data-path="${path}">
+        ${dragHandle(path)}
         <div class="summary">${itemSummary(kind, item)}</div>
-        ${itemControls(path, index, list.length)}
+        ${itemControls(path)}
         <span class="icon-btn chev">${I.down}</span>
       </div>
       <div class="item-body">
@@ -744,9 +864,10 @@ function linksSection(r) {
         .map(
           (_, i) => `
         <div class="row-item">
+          ${dragHandle(`links.${i}`)}
           ${field('Label', `links.${i}.label`, { placeholder: 'LinkedIn' })}
           ${field('Link', `links.${i}.url`, { type: 'url', placeholder: 'https://linkedin.com/in/you' })}
-          <div class="row-actions">${itemControls(`links.${i}`, i, r.links.length)}</div>
+          <div class="row-actions">${itemControls(`links.${i}`)}</div>
         </div>`,
         )
         .join('')}
@@ -765,6 +886,7 @@ function skillsSection(r) {
         .map(
           (s, i) => `
         <div class="row-item">
+          ${dragHandle(`skills.${i}`)}
           ${field('Skill', `skills.${i}.name`)}
           <label class="field">
             <span>Level</span>
@@ -772,7 +894,7 @@ function skillsSection(r) {
               ${SKILL_LEVELS.map((name, lvl) => `<option value="${lvl || ''}" ${(s.level ?? '') === (lvl || '') ? 'selected' : ''}>${name || '— Not shown —'}</option>`).join('')}
             </select>
           </label>
-          <div class="row-actions">${itemControls(`skills.${i}`, i, r.skills.length)}</div>
+          <div class="row-actions">${itemControls(`skills.${i}`)}</div>
         </div>`,
         )
         .join('')}
@@ -792,9 +914,10 @@ function languagesSection(r) {
         .map(
           (_, i) => `
         <div class="row-item">
+          ${dragHandle(`languages.${i}`)}
           ${field('Language', `languages.${i}.name`)}
           ${field('Level', `languages.${i}.level`, { placeholder: 'Optional', attrs: 'list="language-levels"' })}
-          <div class="row-actions">${itemControls(`languages.${i}`, i, r.languages.length)}</div>
+          <div class="row-actions">${itemControls(`languages.${i}`)}</div>
         </div>`,
         )
         .join('')}
@@ -814,8 +937,9 @@ function coursesSection(r) {
           return `
           <div class="item ${editor.open.has(item) ? 'open' : ''}" data-kind="courses" data-path="${path}">
             <div class="item-head" data-action="toggle" data-path="${path}">
+              ${dragHandle(path)}
               <div class="summary">${itemSummary('courses', item)}</div>
-              ${itemControls(path, i, r.courses.length)}
+              ${itemControls(path)}
               <span class="icon-btn chev">${I.down}</span>
             </div>
             <div class="item-body">
@@ -866,12 +990,9 @@ function layoutSection(r) {
     .map(
       (key, i) => `
       <div class="order-row">
+        ${dragHandle(`sections.order.${i}`)}
         <b>${esc(SECTION_LABELS[key])}</b>
         ${key === 'custom' ? '<span class="hint" style="margin:0">Titles are edited in each section</span>' : `<input data-path="sections.titles.${key}" value="${esc(titles[key])}" placeholder="Default heading">`}
-        <div>
-          <button class="icon-btn" data-action="up" data-path="sections.order.${i}" ${i === 0 ? 'disabled' : ''} title="Move up">${I.up}</button>
-          <button class="icon-btn" data-action="down" data-path="sections.order.${i}" ${i === order.length - 1 ? 'disabled' : ''} title="Move down">${I.down}</button>
-        </div>
       </div>`,
     )
     .join('');

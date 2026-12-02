@@ -150,7 +150,7 @@ a { color: var(--blue); }
 /* Repeating items */
 .items { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
 .item { border: 1px solid var(--line); border-radius: var(--radius); background: white; }
-.item-head { display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 16px; cursor: pointer; }
+.item-head { display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 6px; cursor: pointer; }
 .item-head .summary { flex: 1; min-width: 0; }
 .item-head .summary strong { display: block; font-size: 15px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-head .summary small { color: var(--muted); font-size: 13px; }
@@ -158,14 +158,25 @@ a { color: var(--blue); }
 .item.open .item-head .chev { transform: rotate(180deg); }
 .item-body { padding: 4px 16px 18px; display: none; }
 .item.open .item-body { display: block; }
-.row-item { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
+.row-item { display: grid; grid-template-columns: auto 1fr 1fr auto; gap: 12px; align-items: end; }
+.row-item > .drag-handle { margin-bottom: 8px; margin-right: -6px; }
 .row-item .row-actions { display: flex; gap: 2px; padding-bottom: 8px; }
 .add-btn { margin-left: -8px; }
 
+/* Drag to reorder */
+.drag-handle { cursor: grab; touch-action: none; color: #959eb3; }
+.drag-handle:hover, .drag-handle:focus-visible { color: var(--ink); }
+.sorting, .sorting * { cursor: grabbing !important; user-select: none; }
+.dragging {
+  position: relative; z-index: 2; background: white;
+  box-shadow: 0 6px 20px rgba(30, 37, 50, .16); border-radius: var(--radius); opacity: .95;
+}
+.row-item.dragging, .order-row.dragging { outline: 6px solid white; }
+
 .order-list { display: flex; flex-direction: column; gap: 8px; }
 .order-row {
-  display: grid; grid-template-columns: 140px 1fr auto; gap: 12px; align-items: center;
-  padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: var(--radius);
+  display: grid; grid-template-columns: auto 140px 1fr; gap: 12px; align-items: center;
+  padding: 6px 6px 6px 4px; border: 1px solid var(--line); border-radius: var(--radius);
 }
 .order-row b { font-size: 14px; color: var(--ink); }
 .order-row input { height: 36px; border: 0; background: var(--field); border-radius: 4px; padding: 0 10px; outline: none; }
