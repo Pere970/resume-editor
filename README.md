@@ -24,9 +24,12 @@ Get the installer for your system from the
 | Windows                       | `…_x64-setup.exe` or `.msi` |
 | Linux                         | `.AppImage`, `.deb` or `.rpm` |
 
-The builds are not code-signed yet, so the first launch needs one extra click:
+The builds are not code-signed yet, so the first launch needs one extra step:
 
-- **macOS**: right-click the app → **Open** → **Open**.
+- **macOS**: open the app once and click **Done** on the "not opened" warning. Then go to
+  **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to
+  "Resume Editor". Or run `xattr -dr com.apple.quarantine "/Applications/Resume Editor.app"`
+  in Terminal, which removes the download flag macOS checks.
 - **Windows**: if SmartScreen appears, click **More info** → **Run anyway**.
 
 ### Run from source

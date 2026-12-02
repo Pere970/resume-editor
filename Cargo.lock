@@ -4119,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "resume-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4137,7 +4137,7 @@ dependencies = [
 
 [[package]]
 name = "resume-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "resume-core",
@@ -4155,7 +4155,7 @@ dependencies = [
 
 [[package]]
 name = "resume-editor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",

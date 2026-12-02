@@ -39,7 +39,9 @@ jobs:
 
           The builds are not code-signed yet:
 
-          - **macOS**: on first launch, right-click the app → **Open** → **Open**.
+          - **macOS**: open the app once and click **Done** on the warning, then go to
+            **System Settings → Privacy & Security** and click **Open Anyway**.
+            Or run `xattr -dr com.apple.quarantine "/Applications/Resume Editor.app"`.
           - **Windows**: if SmartScreen appears, click **More info** → **Run anyway**.
 
           Your resumes are stored locally and shared with the command-line tool.
