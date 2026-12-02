@@ -287,9 +287,9 @@ mod tests {
     #[test]
     fn file_stems() {
         let mut r = Resume::default();
-        r.personal.first_name = "Pere Joan".into();
-        r.personal.last_name = "Palou-Pons".into();
-        assert_eq!(file_stem(&r), "Pere_Joan_Palou_Pons_CV");
+        r.personal.first_name = "Jane Mary".into();
+        r.personal.last_name = "Doe-Smith".into();
+        assert_eq!(file_stem(&r), "Jane_Mary_Doe_Smith_CV");
         assert_eq!(file_stem(&Resume { name: "".into(), ..Default::default() }), "resume");
     }
 }

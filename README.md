@@ -1,5 +1,8 @@
 # resume-editor
 
+> I was tired of paying for resume builders just to edit a few lines and
+> download a PDF, so I made my own. It's free and open source.
+
 A local, private resume builder. Edit your CV in the browser with a live
 preview and export a pixel-perfect PDF. No accounts, no subscriptions: your
 data stays in plain JSON files on your machine.
