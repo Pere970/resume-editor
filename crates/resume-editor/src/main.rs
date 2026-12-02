@@ -1,13 +1,10 @@
-mod server;
-mod store;
-
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use resume_core::{templates, Photo, Resume};
-use store::Store;
+use resume_editor::{default_data_dir, mcp, server, store, Store};
 
 #[derive(Parser)]
 #[command(name = "resume-editor", version, about = "Edit your resume locally and export it to PDF")]
@@ -66,6 +63,8 @@ enum Command {
     List,
     /// List available templates.
     Templates,
+    /// Run an MCP server on stdin/stdout so AI assistants can manage resumes.
+    Mcp,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -76,7 +75,9 @@ enum Format {
 }
 
 fn main() -> Result<()> {
+    // Logs go to stderr: in `mcp` mode stdout carries the protocol.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "resume_editor=info,tower_http=warn".into()),
@@ -132,10 +133,10 @@ fn main() -> Result<()> {
         }
         Command::Export { id, output } => {
             let store = data_dir()?;
-            let resume = store.get(id)?;
-            let photo = store.photo(id)?;
-            let pdf = resume_core::compile(&resume, photo.as_ref())?.pdf()?;
-            let output = output.clone().unwrap_or_else(|| PathBuf::from(format!("{id}.pdf")));
+            let (resume, pdf) = resume_editor::render_pdf(&store, id)?;
+            let output = output
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(format!("{}.pdf", resume_editor::file_stem(&resume))));
             std::fs::write(&output, pdf)?;
             println!("Wrote {}", output.display());
             Ok(())
@@ -163,12 +164,8 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Mcp => mcp::run_stdio(data_dir()?),
     }
-}
-
-fn default_data_dir() -> Result<PathBuf> {
-    let base = dirs::data_dir().context("could not determine the OS data directory; pass --data-dir")?;
-    Ok(base.join("resume-editor"))
 }
 
 fn read_resume(path: &Path) -> Result<Resume> {

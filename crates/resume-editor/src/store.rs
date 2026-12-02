@@ -17,6 +17,14 @@ const RESUME_FILE: &str = "resume.json";
 const PHOTO_EXTENSIONS: &[&str] = &["jpg", "png", "webp", "gif"];
 pub const MAX_PHOTO_BYTES: usize = 8 * 1024 * 1024;
 
+/// Why a conditional save did not happen.
+#[derive(Debug)]
+pub enum SaveError {
+    /// The stored resume changed since the caller's copy; holds the current one.
+    Conflict(Box<Resume>),
+    Other(anyhow::Error),
+}
+
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
@@ -99,6 +107,23 @@ impl Store {
         self.save(resume)
     }
 
+    /// The `updated_at` of a stored resume, without parsing the whole file.
+    pub fn version(&self, id: &str) -> Result<String> {
+        Ok(self.get(id)?.updated_at)
+    }
+
+    /// Save only if the stored copy is still at `base` (its `updated_at`).
+    /// `None` saves unconditionally.
+    pub fn save_if(&self, resume: Resume, base: Option<&str>) -> Result<Resume, SaveError> {
+        if let Some(base) = base {
+            let current = self.get(&resume.id).map_err(SaveError::Other)?;
+            if current.updated_at != base {
+                return Err(SaveError::Conflict(Box::new(current)));
+            }
+        }
+        self.save(resume).map_err(SaveError::Other)
+    }
+
     /// Persist `resume`, keeping the stored photo reference authoritative.
     pub fn save(&self, mut resume: Resume) -> Result<Resume> {
         let dir = self.dir(&resume.id)?;
@@ -107,10 +132,33 @@ impl Store {
         }
         resume.normalize();
         resume.personal.photo = self.photo_file(&resume.id)?;
-        resume.updated_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        resume.updated_at = self.next_timestamp(&resume.id)?;
         let json = serde_json::to_vec_pretty(&resume)?;
         write_atomic(&dir.join(RESUME_FILE), &json)?;
         Ok(resume)
+    }
+
+    /// A millisecond timestamp strictly newer than the stored one, so every
+    /// save yields a distinct version even when two land in the same instant.
+    fn next_timestamp(&self, id: &str) -> Result<String> {
+        let mut now = chrono::Utc::now();
+        let path = self.dir(id)?.join(RESUME_FILE);
+        if let Ok(text) = fs::read_to_string(&path) {
+            #[derive(serde::Deserialize)]
+            struct Stamp {
+                #[serde(default)]
+                updated_at: String,
+            }
+            if let Ok(stamp) = serde_json::from_str::<Stamp>(&text) {
+                if let Ok(prev) = chrono::DateTime::parse_from_rfc3339(&stamp.updated_at) {
+                    let prev = prev.with_timezone(&chrono::Utc);
+                    if now <= prev {
+                        now = prev + chrono::Duration::milliseconds(1);
+                    }
+                }
+            }
+        }
+        Ok(now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {
@@ -225,6 +273,29 @@ mod tests {
         assert_ne!(copy.id, created.id);
         store.delete(&created.id).unwrap();
         assert_eq!(store.list().unwrap().len(), 1);
+        fs::remove_dir_all(store.root()).unwrap();
+    }
+
+    #[test]
+    fn conditional_save_detects_conflicts() {
+        let store = temp_store();
+        let created = store.create(Resume::default()).unwrap();
+        let base = created.updated_at.clone();
+
+        // Someone else saves first (e.g. the MCP server).
+        let mut other = created.clone();
+        other.name = "Changed elsewhere".into();
+        let saved = store.save(other).unwrap();
+        assert_ne!(saved.updated_at, base, "every save gets a new version");
+
+        // The editor's save based on the old version is rejected.
+        let mut mine = created;
+        mine.name = "Mine".into();
+        match store.save_if(mine.clone(), Some(&base)) {
+            Err(SaveError::Conflict(current)) => assert_eq!(current.name, "Changed elsewhere"),
+            other => panic!("expected conflict, got {other:?}"),
+        }
+        assert!(store.save_if(mine, Some(&saved.updated_at)).is_ok());
         fs::remove_dir_all(store.root()).unwrap();
     }
 

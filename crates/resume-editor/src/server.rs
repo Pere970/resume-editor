@@ -1,33 +1,70 @@
 //! HTTP API and the embedded web editor.
 
+use std::future::{Future, IntoFuture};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{header, HeaderValue, StatusCode, Uri};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use resume_core::{templates, Resume};
 use rust_embed::Embed;
+use serde::Serialize;
 use serde_json::json;
 
-use crate::store::{Store, MAX_PHOTO_BYTES};
+use crate::file_stem;
+use crate::store::{SaveError, Store, MAX_PHOTO_BYTES};
+
+/// Header carrying the `updated_at` the client's copy is based on. Saves
+/// based on an older version are rejected so edits made elsewhere (another
+/// window, the MCP server) are never silently overwritten.
+pub const BASE_VERSION_HEADER: &str = "x-base-version";
 
 #[derive(Embed)]
 #[folder = "web/"]
 struct Assets;
 
+/// How an MCP client should launch this program's MCP server.
+#[derive(Debug, Clone, Serialize)]
+pub struct McpLaunch {
+    pub command: PathBuf,
+    pub args: Vec<String>,
+}
+
+impl McpLaunch {
+    /// `<this executable> mcp [--data-dir <dir>]`.
+    pub fn current_exe(store: &Store) -> Option<Self> {
+        let command = std::env::current_exe().ok()?;
+        let mut args = vec!["mcp".to_string()];
+        if crate::default_data_dir().ok().as_deref() != Some(store.root()) {
+            args.push("--data-dir".into());
+            args.push(store.root().display().to_string());
+        }
+        Some(Self { command, args })
+    }
+}
+
 #[derive(Clone)]
 struct AppState {
     store: Store,
+    mcp: Option<McpLaunch>,
 }
 
 pub fn router(store: Store) -> Router {
+    let mcp = McpLaunch::current_exe(&store);
+    router_with(store, mcp)
+}
+
+pub fn router_with(store: Store, mcp: Option<McpLaunch>) -> Router {
     Router::new()
+        .route("/api/mcp", get(mcp_info))
         .route("/api/templates", get(list_templates))
         .route("/api/resumes", get(list_resumes).post(create_resume))
         .route("/api/resumes/{id}", get(get_resume).put(save_resume).delete(delete_resume))
+        .route("/api/resumes/{id}/version", get(resume_version))
         .route("/api/resumes/{id}/duplicate", post(duplicate_resume))
         .route(
             "/api/resumes/{id}/photo",
@@ -40,7 +77,18 @@ pub fn router(store: Store) -> Router {
         .fallback(static_asset)
         .layer(DefaultBodyLimit::max(MAX_PHOTO_BYTES + 1024 * 1024))
         .layer(tower_http::trace::TraceLayer::new_for_http())
-        .with_state(AppState { store })
+        .with_state(AppState { store, mcp })
+}
+
+/// Bind `addr` (use port 0 for a random free port) and return the bound
+/// address with a future that serves requests until it is dropped.
+pub async fn bind(
+    router: Router,
+    addr: SocketAddr,
+) -> anyhow::Result<(SocketAddr, impl Future<Output = std::io::Result<()>>)> {
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let local = listener.local_addr()?;
+    Ok((local, axum::serve(listener, router).into_future()))
 }
 
 pub async fn serve(store: Store, addr: SocketAddr, open_browser: bool) -> anyhow::Result<()> {
@@ -136,11 +184,36 @@ async fn get_resume(State(app): State<AppState>, Path(id): Path<String>) -> ApiR
 async fn save_resume(
     State(app): State<AppState>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(mut resume): Json<Resume>,
-) -> ApiResult<impl IntoResponse> {
+) -> ApiResult<Response> {
     app.require(&id)?;
     resume.id = id;
-    Ok(Json(app.blocking(move |s| Ok(s.save(resume)?)).await?))
+    let base = headers
+        .get(BASE_VERSION_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let result = app.blocking(move |s| Ok(s.save_if(resume, base.as_deref()))).await?;
+    match result {
+        Ok(saved) => Ok(Json(saved).into_response()),
+        Err(SaveError::Conflict(current)) => Ok((
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "resume was changed elsewhere", "current": current })),
+        )
+            .into_response()),
+        Err(SaveError::Other(err)) => Err(err.into()),
+    }
+}
+
+/// Cheap endpoint the editor polls to notice changes made outside it.
+async fn resume_version(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<impl IntoResponse> {
+    app.require(&id)?;
+    let updated_at = app.blocking(move |s| Ok(s.version(&id)?)).await?;
+    Ok(Json(json!({ "updated_at": updated_at })))
+}
+
+async fn mcp_info(State(app): State<AppState>) -> impl IntoResponse {
+    Json(json!({ "launch": app.mcp, "data_dir": app.store.root() }))
 }
 
 async fn delete_resume(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult<impl IntoResponse> {
@@ -206,10 +279,8 @@ async fn download_pdf(State(app): State<AppState>, Path(id): Path<String>) -> Ap
     app.require(&id)?;
     let (name, pdf) = app
         .blocking(move |s| {
-            let resume = s.get(&id)?;
-            let photo = s.photo(&id)?;
-            let doc = resume_core::compile(&resume, photo.as_ref()).map_err(ApiError::render)?;
-            Ok((file_stem(&resume), doc.pdf().map_err(ApiError::render)?))
+            let (resume, pdf) = crate::render_pdf(&s, &id).map_err(ApiError::render)?;
+            Ok((file_stem(&resume), pdf))
         })
         .await?;
     Ok((
@@ -250,20 +321,6 @@ async fn export_json(State(app): State<AppState>, Path(id): Path<String>) -> Api
         .into_response())
 }
 
-/// A safe download file name such as `Jane_Doe_CV`.
-fn file_stem(resume: &Resume) -> String {
-    let base = if resume.full_name().is_empty() { resume.name.clone() } else { resume.full_name() };
-    let cleaned: String = base
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '_' })
-        .collect::<String>()
-        .split('_')
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join("_");
-    if cleaned.is_empty() { "resume".into() } else { format!("{cleaned}_CV") }
-}
-
 async fn static_asset(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -277,19 +334,5 @@ async fn static_asset(uri: Uri) -> Response {
             res
         }
         None => (StatusCode::NOT_FOUND, "not found").into_response(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn file_stems() {
-        let mut r = Resume::default();
-        r.personal.first_name = "Jane Mary".into();
-        r.personal.last_name = "Doe-Smith".into();
-        assert_eq!(file_stem(&r), "Jane_Mary_Doe_Smith_CV");
-        assert_eq!(file_stem(&Resume { name: "".into(), ..Default::default() }), "resume");
     }
 }
