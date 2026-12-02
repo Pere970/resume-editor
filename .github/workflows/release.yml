@@ -68,7 +68,7 @@ jobs:
             | --- | --- |
             | macOS (Apple Silicon & Intel) | `Resume.Editor_*_universal.dmg` |
             | Windows | `Resume.Editor_*_x64-setup.exe` or `.msi` |
-            | Linux | `.AppImage` or `.deb` |
+            | Linux | `.AppImage`, `.deb` or `.rpm` |
 
             The builds are not code-signed yet:
 

@@ -22,7 +22,7 @@ Get the installer for your system from the
 | ----------------------------- | -------------------------- |
 | macOS (Apple Silicon & Intel) | `…_universal.dmg`          |
 | Windows                       | `…_x64-setup.exe` or `.msi` |
-| Linux                         | `.AppImage` or `.deb`      |
+| Linux                         | `.AppImage`, `.deb` or `.rpm` |
 
 The builds are not code-signed yet, so the first launch needs one extra click:
 
