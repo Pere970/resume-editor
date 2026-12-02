@@ -12,8 +12,8 @@ let templates = null;
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-async function api(method, url, body, { raw = false } = {}) {
-  const opts = { method, headers: {} };
+async function api(method, url, body, { raw = false, headers = {} } = {}) {
+  const opts = { method, headers: { ...headers } };
   if (body instanceof Blob || body instanceof ArrayBuffer) {
     opts.body = body;
   } else if (body !== undefined) {
@@ -23,8 +23,15 @@ async function api(method, url, body, { raw = false } = {}) {
   const res = await fetch(url, opts);
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
-    try { message = (await res.json()).error || message; } catch {}
-    throw new Error(message);
+    let data = null;
+    try {
+      data = await res.json();
+      message = data.error || message;
+    } catch {}
+    const err = new Error(message);
+    err.status = res.status;
+    err.data = data;
+    throw err;
   }
   if (raw) return res;
   if (res.status === 204) return null;
@@ -38,6 +45,27 @@ function toast(message, kind = '') {
   el.className = `toast on ${kind}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.className = 'toast'), 2600);
+}
+
+// Inside the desktop app, downloads go through native save dialogs.
+const tauri = window.__TAURI__?.core;
+
+async function saveFile(kind, id) {
+  if (tauri) {
+    try {
+      const path = await tauri.invoke(kind === 'pdf' ? 'save_pdf' : 'save_json', { id });
+      if (path) toast(`Saved to ${path}`);
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = kind === 'pdf' ? `/api/resumes/${id}/pdf` : `/api/resumes/${id}/export.json`;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -72,6 +100,7 @@ const I = {
   json: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4c-2 0-2 1.5-2 3s0 3-2 5c2 2 2 3.5 2 5s0 3 2 3M16 4c2 0 2 1.5 2 3s0 3 2 5c-2 2-2 3.5-2 5s0 3-2 3"/></svg>',
   upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M5 19h14"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
   doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M12 11v6M9 14h6" stroke-linecap="round"/></svg>',
 };
 
@@ -109,6 +138,7 @@ async function showHome() {
       <div class="home-header">
         <h1>Resumes</h1>
         <label class="btn">${I.upload} Import JSON<input type="file" accept="application/json,.json" hidden data-import></label>
+        <button class="btn" data-mcp>${I.spark} Connect AI assistant</button>
         <button class="btn primary" data-new>${I.plus} New resume</button>
       </div>
       <div class="cards">
@@ -125,6 +155,7 @@ async function showHome() {
       location.hash = `#/r/${r.id}`;
     }),
   );
+  app.querySelector('[data-mcp]').addEventListener('click', showMcpDialog);
   app.querySelector('[data-import]').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -140,6 +171,7 @@ async function showHome() {
       e.stopPropagation();
       const { cardAction: action, id } = el.dataset;
       if (action === 'edit') location.hash = `#/r/${id}`;
+      if (action === 'pdf' || action === 'json') saveFile(action, id);
       if (action === 'duplicate') {
         await api('POST', `/api/resumes/${id}/duplicate`);
         showHome();
@@ -169,9 +201,9 @@ function cardHtml(r) {
       </div>
       <div class="actions">
         <button class="btn ghost small" data-card-action="edit" data-id="${esc(r.id)}">Edit</button>
-        <a class="btn ghost small" href="/api/resumes/${esc(r.id)}/pdf">${I.download} PDF</a>
+        <button class="btn ghost small" data-card-action="pdf" data-id="${esc(r.id)}">${I.download} PDF</button>
         <button class="btn ghost small" data-card-action="duplicate" data-id="${esc(r.id)}">${I.copy} Duplicate</button>
-        <a class="btn ghost small" href="/api/resumes/${esc(r.id)}/export.json">${I.json} JSON</a>
+        <button class="btn ghost small" data-card-action="json" data-id="${esc(r.id)}">${I.json} JSON</button>
         <button class="btn ghost small danger" data-card-action="delete" data-id="${esc(r.id)}" data-name="${esc(r.name)}">${I.trash}</button>
       </div>
     </div>`;
@@ -204,6 +236,7 @@ const BLANK = {
 
 function closeEditor() {
   if (!editor) return;
+  clearInterval(editor.pollTimer);
   clearTimeout(editor.saveTimer);
   clearTimeout(editor.previewTimer);
   editor.pageUrls.forEach(URL.revokeObjectURL);
@@ -241,6 +274,44 @@ async function openEditor(id) {
   renderForm();
   renderToolbar();
   refreshPreview();
+  editor.pollTimer = setInterval(checkExternalChanges, 2500);
+}
+
+/** Replace the editor contents with `resume` (e.g. after an outside change). */
+function loadResume(resume) {
+  editor.resume = resume;
+  editor.open = new WeakSet();
+  editor.photoVersion = Date.now();
+  const name = app.querySelector('.doc-name');
+  if (name) name.value = resume.name;
+  document.title = `${resume.name} · Resume Editor`;
+  renderForm();
+  renderToolbar();
+  refreshPreview();
+}
+
+/** Pick up edits made outside this window (MCP server, another tab, CLI). */
+async function checkExternalChanges() {
+  const ed = editor;
+  if (!ed || ed.dirty || ed.saving || ed.checking || document.visibilityState !== 'visible') return;
+  ed.checking = true;
+  try {
+    const { updated_at } = await api('GET', `/api/resumes/${ed.id}/version`);
+    if (editor !== ed || ed.dirty || ed.saving || updated_at === ed.resume.updated_at) return;
+    const latest = await api('GET', `/api/resumes/${ed.id}`);
+    if (editor !== ed || ed.dirty || ed.saving) return;
+    loadResume(latest);
+    setSaveState('All changes saved');
+    toast('Updated with changes made outside the editor');
+  } catch (e) {
+    if (e.status === 404 && editor === ed) {
+      toast('This resume was deleted', 'error');
+      closeEditor();
+      location.hash = '#/';
+    }
+  } finally {
+    ed.checking = false;
+  }
 }
 
 function changed({ preview = true } = {}) {
@@ -266,13 +337,33 @@ async function save() {
   ed.dirty = false;
   setSaveState('Saving…');
   try {
-    const saved = await api('PUT', `/api/resumes/${ed.id}`, ed.resume);
+    const saved = await api('PUT', `/api/resumes/${ed.id}`, ed.resume, {
+      headers: { 'X-Base-Version': ed.resume.updated_at || '' },
+    });
     ed.resume.updated_at = saved.updated_at;
     ed.resume.personal.photo = saved.personal.photo;
     if (editor === ed) setSaveState(ed.dirty ? 'Unsaved changes' : 'All changes saved');
   } catch (e) {
-    ed.dirty = true;
-    if (editor === ed) setSaveState(`Save failed: ${e.message}`, true);
+    if (e.status === 409 && e.data?.current && editor === ed) {
+      const reload = confirm(
+        'This resume was changed outside the editor (for example by an AI assistant) while you were editing.\n\n' +
+          'OK: load the latest version (your recent edits are discarded).\n' +
+          'Cancel: keep your version and overwrite the other changes.',
+      );
+      if (reload) {
+        ed.dirty = false;
+        ed.saveQueued = false;
+        loadResume(e.data.current);
+        setSaveState('All changes saved');
+      } else {
+        ed.resume.updated_at = e.data.current.updated_at;
+        ed.dirty = true;
+        ed.saveQueued = true;
+      }
+    } else {
+      ed.dirty = true;
+      if (editor === ed) setSaveState(`Save failed: ${e.message}`, true);
+    }
   } finally {
     ed.saving = false;
     if (ed.saveQueued) {
@@ -886,12 +977,7 @@ async function downloadPdf() {
     toast('Save failed; the PDF would be out of date.', 'error');
     return;
   }
-  const a = document.createElement('a');
-  a.href = `/api/resumes/${editor.id}/pdf`;
-  a.download = '';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  saveFile('pdf', editor.id);
 }
 
 // ── Photo ───────────────────────────────────────────────────────────────
@@ -901,6 +987,7 @@ async function uploadPhoto(file) {
     await flushSave();
     const saved = await api('PUT', `/api/resumes/${editor.id}/photo`, file);
     editor.resume.personal.photo = saved.personal.photo;
+    editor.resume.updated_at = saved.updated_at;
     editor.photoVersion = Date.now();
     renderForm();
     refreshPreview();
@@ -915,6 +1002,7 @@ async function removePhoto() {
     await flushSave();
     const saved = await api('DELETE', `/api/resumes/${editor.id}/photo`);
     editor.resume.personal.photo = saved.personal.photo;
+    editor.resume.updated_at = saved.updated_at;
     renderForm();
     refreshPreview();
   } catch (e) {
@@ -979,4 +1067,61 @@ function richTextCommand(cmd, ta) {
   ta.setSelectionRange(selStart, selEnd);
   ta.dispatchEvent(new Event('input', { bubbles: true }));
   ta.focus();
+}
+
+// ── MCP dialog ──────────────────────────────────────────────────────────
+
+async function showMcpDialog() {
+  let info;
+  try {
+    info = await api('GET', '/api/mcp');
+  } catch (e) {
+    toast(e.message, 'error');
+    return;
+  }
+  const launch = info.launch;
+  const quote = (s) => (/[\s"']/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
+  const claudeCode = launch ? `claude mcp add resume-editor -- ${[launch.command, ...launch.args].map(quote).join(' ')}` : '';
+  const json = launch
+    ? JSON.stringify({ mcpServers: { 'resume-editor': { command: launch.command, args: launch.args } } }, null, 2)
+    : '';
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-backdrop';
+  overlay.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mcp-title">
+      <div class="modal-head">
+        <h2 id="mcp-title">Connect an AI assistant</h2>
+        <button class="icon-btn" data-close title="Close">✕</button>
+      </div>
+      <p class="hint">Resume Editor includes an <a href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer">MCP</a> server.
+        Connect it to Claude, Cursor or any MCP client to create, edit, preview and export your resumes by chatting.
+        Everything stays on this computer, and changes show up here live.</p>
+      ${
+        launch
+          ? `
+        <h3>Claude Code</h3>
+        <div class="code"><pre>${esc(claudeCode)}</pre><button class="btn small" data-copy="${esc(claudeCode)}">Copy</button></div>
+        <h3>Claude Desktop, Cursor and other clients</h3>
+        <p class="hint">Add this to the client's MCP configuration (for Claude Desktop: Settings → Developer → Edit Config).</p>
+        <div class="code"><pre>${esc(json)}</pre><button class="btn small" data-copy="${esc(json)}">Copy</button></div>`
+          : '<p class="hint">Could not determine the path of this program.</p>'
+      }
+      <p class="hint small">Try: “Tailor my resume for this job posting and export a PDF.”</p>
+    </div>`;
+  const close = () => overlay.remove();
+  overlay.addEventListener('click', async (e) => {
+    if (e.target === overlay || e.target.closest('[data-close]')) close();
+    const copy = e.target.closest('[data-copy]');
+    if (copy) {
+      await navigator.clipboard.writeText(copy.dataset.copy);
+      toast('Copied');
+    }
+  });
+  document.addEventListener('keydown', function onKey(e) {
+    if (e.key === 'Escape') {
+      close();
+      document.removeEventListener('keydown', onKey);
+    }
+  });
+  document.body.appendChild(overlay);
 }
