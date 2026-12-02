@@ -4,6 +4,8 @@ A local, private resume builder. Edit your CV in the browser with a live
 preview and export a pixel-perfect PDF. No accounts, no subscriptions: your
 data stays in plain JSON files on your machine.
 
+![Editor with live preview](docs/editor.png)
+
 Written in Rust. PDFs are typeset by [Typst](https://typst.app), embedded as a
 library, so the output is real vector text (selectable, searchable, ATS
 friendly) with proper typography and page breaks.
