@@ -1,0 +1,21 @@
+[package]
+name = "resume-core"
+description = "Resume data model and PDF/SVG rendering on top of Typst"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+typst.workspace = true
+typst-pdf.workspace = true
+typst-svg.workspace = true
+typst-render.workspace = true
+typst-layout.workspace = true
+typst-assets.workspace = true
+chrono.workspace = true
+uuid.workspace = true

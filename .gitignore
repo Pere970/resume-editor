@@ -1,0 +1,8 @@
+/target
+/data
+
+# Local exports and personal documents
+/*.pdf
+/*.png
+/*.svg
+.DS_Store
