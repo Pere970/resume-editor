@@ -14,10 +14,12 @@
 #set list(indent: 0.6em, body-indent: 0.5em, spacing: 0.5em)
 #set enum(indent: 0.6em, body-indent: 0.5em, spacing: 0.5em)
 #show strong: set text(weight: "semibold")
+#show list: set block(above: 0.6em, below: 0.8em)
+#show list: it => { v(2pt); it }
 
 #let section-title(title) = block(sticky: true, above: 18pt, below: 9pt, {
   text(size: 10.5pt * scale, weight: "bold", tracking: 0.08em, fill: accent, upper(title))
-  v(-6pt)
+  v(-3pt)
   line(length: 100%, stroke: 0.6pt + accent.lighten(55%))
 })
 
@@ -38,10 +40,10 @@
   {
     text(size: 24pt * scale, weight: "bold", fill: ink, data.name)
     if non-empty(data.job_title) {
-      v(2pt, weak: true)
+      v(9pt, weak: true)
       text(size: 12pt * scale, fill: accent, data.job_title)
     }
-    v(8pt, weak: true)
+    v(10pt, weak: true)
     text(size: 9pt * scale, fill: muted, contact.join(h(12pt)))
   },
   ..if data.photo != none {
@@ -51,7 +53,7 @@
 
 // ── Sections ────────────────────────────────────────────────────────────
 
-#let item-block(item) = block(breakable: true, above: 11pt, below: 0pt, {
+#let item-block(item) = block(breakable: true, above: 14pt, below: 0pt, {
   block(sticky: true, spacing: 0pt, below: 4pt, grid(
     columns: (1fr, auto),
     column-gutter: 12pt,
@@ -65,6 +67,7 @@
     },
     text(fill: muted, size: 0.92em, item.date),
   ))
+  v(2pt)
   render-blocks(item.blocks)
 })
 
