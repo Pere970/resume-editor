@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/resume-core", "crates/resume-editor"]
+members = ["crates/resume-core", "crates/resume-editor", "crates/resume-desktop"]
 
 [workspace.package]
 version = "0.1.0"
@@ -36,3 +36,8 @@ base64 = "0.22"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4
