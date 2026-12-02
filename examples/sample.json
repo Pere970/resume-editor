@@ -1,0 +1,73 @@
+{
+  "name": "Sample - Backend Engineer",
+  "template": "timeline",
+  "settings": { "accent_color": "#1e2532", "page_size": "a4", "locale": "en" },
+  "personal": {
+    "first_name": "Alex",
+    "last_name": "Morgan",
+    "job_title": "Backend Engineer",
+    "email": "alex.morgan@example.com",
+    "phone": "+00 000 000 000",
+    "city": "Barcelona",
+    "country": "Spain"
+  },
+  "profile": "Backend engineer with **7 years** of experience building APIs and distributed systems. Comfortable owning a project end to end and leading small teams.\n\nCurrently focused on Rust and Go services running on Kubernetes.",
+  "links": [
+    { "label": "GitHub", "url": "github.com/example" },
+    { "label": "Portfolio", "url": "example.com" }
+  ],
+  "skills": [
+    { "name": "Rust", "level": 4 },
+    { "name": "Go", "level": 5 },
+    { "name": "PostgreSQL", "level": 4 },
+    { "name": "Kubernetes", "level": 3 },
+    { "name": "System design", "level": 4 }
+  ],
+  "languages": [
+    { "name": "English", "level": "Fluent" },
+    { "name": "Spanish", "level": "Native" }
+  ],
+  "employment": [
+    {
+      "title": "Senior Backend Engineer",
+      "organization": "Acme Payments",
+      "city": "Remote",
+      "start": "2023-02",
+      "current": true,
+      "description": "Responsibilities:\n- Design and maintain the payments API (40k req/min).\n- Run the on-call rotation and incident reviews.\n\nKey accomplishments:\n- Cut p99 latency by **35%** by moving hot paths to Rust.\n- Led a team of 4 to ship a new ledger service in 5 months."
+    },
+    {
+      "title": "Software Engineer",
+      "organization": "Globex",
+      "city": "Barcelona",
+      "start": "2019-06",
+      "end": "2023-01",
+      "description": "- Built event-driven integrations with 12 partner banks.\n- Migrated a monolith to services on Kubernetes."
+    }
+  ],
+  "education": [
+    {
+      "title": "BSc Computer Science",
+      "organization": "Example University",
+      "city": "Barcelona",
+      "start": "2014-09",
+      "end": "2018-06"
+    }
+  ],
+  "courses": [
+    { "title": "Certified Kubernetes Administrator", "institution": "CNCF", "start": "2022-03" }
+  ],
+  "custom_sections": [
+    {
+      "id": "projects",
+      "title": "Projects",
+      "items": [
+        {
+          "title": "resume-editor",
+          "organization": "Open source",
+          "description": "A local resume editor written in Rust that renders PDFs with Typst."
+        }
+      ]
+    }
+  ]
+}

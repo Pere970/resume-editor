@@ -17,12 +17,13 @@
   margin: (left: 30pt, right: 40pt, top: 32pt, bottom: 38pt),
 )
 #set text(font: body-font, size: 9.5pt * scale, fill: ink, lang: "en")
-#set par(leading: 0.52em, spacing: 0.8em, justify: false)
-#set list(indent: 1.2em, body-indent: 0.6em, spacing: 0.55em, marker: text(size: 0.8em, baseline: -0.05em)[•])
-#set enum(indent: 1.2em, body-indent: 0.6em, spacing: 0.55em)
-#show list: set block(above: 0.85em, below: 1em)
-#show list: it => { v(3pt); it }
-#show enum: set block(above: 0.85em, below: 1em)
+// Vertical rhythm measured from the reference design: 13.3pt line pitch and
+// ~12.5pt between paragraphs/lists (Typst measures cap height → baseline).
+#set par(leading: 0.74em, spacing: 1.32em, justify: false)
+#set list(tight: false, indent: 1.5em, body-indent: 0.6em, spacing: 0.74em, marker: text(size: 0.8em, baseline: -0.05em)[•])
+#set enum(tight: false, indent: 1.5em, body-indent: 0.6em, spacing: 0.74em)
+#show list: set block(above: 1.32em, below: 1.32em)
+#show enum: set block(above: 1.32em, below: 1.32em)
 #show strong: set text(weight: "semibold")
 #show link: set text(fill: ink)
 
@@ -41,10 +42,10 @@
       radius: 4pt,
       image(data.photo, width: 50pt, height: 50pt, fit: "cover"),
     )
-    v(14pt, weak: true)
+    v(17pt, weak: true)
   }
   text(font: heading-font, size: 22pt * scale, weight: "regular", tracking: 0.04em, fill: accent, upper(data.name))
-  v(11pt, weak: true)
+  v(14pt, weak: true)
 
   let meta = ()
   if non-empty(data.job_title) { meta.push(upper(data.job_title)) }
@@ -60,16 +61,16 @@
 // ── Sidebar ─────────────────────────────────────────────────────────────
 
 #let side-heading(title) = {
-  v(16pt, weak: true)
+  v(19pt, weak: true)
   text(font: heading-font, size: 11pt * scale, tracking: 0.05em, fill: accent)[
     #ring(size: 4pt) #h(3pt) #upper(title) #h(3pt) #ring(size: 4pt)
   ]
-  v(8pt, weak: true)
+  v(12.5pt, weak: true)
 }
 
 #let sidebar() = {
   set align(center)
-  set par(leading: 0.5em, spacing: 0.5em)
+  set par(leading: 0.74em, spacing: 0.74em)
 
   let d = data.details
   if d.address.len() > 0 or non-empty(d.phone) or non-empty(d.email) or d.extra.len() > 0 {
@@ -90,7 +91,7 @@
 
   if data.links.len() > 0 {
     side-heading(data.titles.links)
-    set par(spacing: 0.95em)
+    set par(spacing: 1.36em)
     for l in data.links {
       par(if non-empty(l.url) { link(l.url, underline(l.label)) } else { l.label })
     }
@@ -98,7 +99,7 @@
 
   if data.skills.len() > 0 {
     side-heading(data.titles.skills)
-    set par(spacing: 1.15em)
+    set par(spacing: 1.34em)
     for s in data.skills {
       if data.show_skill_levels and s.level != none {
         block(spacing: 0.75em, {
@@ -125,7 +126,7 @@
 
   if data.languages.len() > 0 {
     side-heading(data.titles.languages)
-    set par(spacing: 1.05em)
+    set par(spacing: 1.34em)
     for l in data.languages {
       if non-empty(l.level) {
         par([#l.name #text(fill: muted, size: 0.9em)[(#l.level)]])
@@ -146,7 +147,7 @@
   custom: "list",
 )
 
-#let section-heading(section) = block(sticky: true, spacing: 0pt, below: 10pt, inset: (left: rail-x), {
+#let section-heading(section) = block(sticky: true, spacing: 0pt, below: if section.key == "profile" { 11pt } else { 14pt }, inset: (left: rail-x), {
   place(dx: -rail-x - 5.5pt, dy: 0.5pt, icon(section-icons.at(section.key, default: "list"), size: 11pt))
   text(font: heading-font, size: 12pt * scale, tracking: 0.03em, fill: accent, upper(section.title))
 })
@@ -166,8 +167,10 @@
 #let node() = place(dx: -rail-x - 2.6pt, dy: 1.4pt, circle(radius: 2.1pt, stroke: 0.9pt + accent, fill: white))
 
 #let entry(item) = block(breakable: true, width: 100%, spacing: 0pt, {
-  node()
-  block(sticky: true, spacing: 0pt, below: 3pt, {
+  // The node lives inside the sticky heading so both move to the next page
+  // together instead of leaving an orphan ring behind.
+  block(sticky: true, spacing: 0pt, below: 10.5pt, {
+    node()
     text(weight: "semibold", item.heading)
     if non-empty(item.date) {
       linebreak()
@@ -175,12 +178,11 @@
     }
   })
   if item.blocks.len() > 0 {
-    v(5pt)
     render-blocks(item.blocks)
   }
 })
 
-#let main-section(section) = block(width: 100%, breakable: true, above: 0pt, below: 22pt, {
+#let main-section(section) = block(width: 100%, breakable: true, above: 0pt, below: 21pt, {
   section-heading(section)
   if section.key == "profile" {
     railed({
@@ -190,7 +192,7 @@
   } else if section.key == "courses" {
     // Courses are short one-liners: ring bullets instead of a rail.
     for item in section.items {
-      block(spacing: 8pt, inset: (left: rail-x), {
+      block(spacing: 12.5pt, inset: (left: rail-x), {
         place(dx: -rail-x - 2.6pt, dy: 1.4pt, circle(radius: 2.1pt, stroke: 0.9pt + accent, fill: white))
         text(weight: "semibold", item.heading)
         if non-empty(item.date) {
@@ -202,7 +204,7 @@
   } else {
     railed({
       for (i, item) in section.items.enumerate() {
-        if i > 0 { v(16pt) }
+        if i > 0 { v(25.5pt, weak: true) }
         entry(item)
       }
     })
@@ -212,7 +214,7 @@
 // ── Page ────────────────────────────────────────────────────────────────
 
 #header()
-#v(30pt)
+#v(22pt)
 
 #grid(
   columns: (150pt, 1fr),

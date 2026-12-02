@@ -46,6 +46,9 @@ enum Command {
         /// Profile photo to embed.
         #[arg(long)]
         photo: Option<PathBuf>,
+        /// PNG resolution in pixels per point (2.0 ≈ 144 dpi).
+        #[arg(long, default_value_t = 2.0)]
+        scale: f32,
     },
     /// Export a stored resume to PDF.
     Export {
@@ -102,7 +105,7 @@ fn main() -> Result<()> {
                 !no_open,
             ))
         }
-        Command::Render { input, output, format, template, photo } => {
+        Command::Render { input, output, format, template, photo, scale } => {
             let mut resume = read_resume(input)?;
             if let Some(t) = template {
                 if !templates::exists(t) {
@@ -121,7 +124,7 @@ fn main() -> Result<()> {
             let output = output.clone().unwrap_or_else(|| input.with_extension(ext));
             match format {
                 Format::Pdf => std::fs::write(&output, doc.pdf()?)?,
-                Format::Png => write_pages(&output, doc.png_pages(2.0)?)?,
+                Format::Png => write_pages(&output, doc.png_pages(*scale)?)?,
                 Format::Svg => write_pages(&output, doc.svg_pages().into_iter().map(String::into_bytes).collect())?,
             }
             println!("Wrote {} ({} page(s))", output.display(), doc.page_count());
